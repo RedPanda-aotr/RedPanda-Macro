@@ -80,7 +80,7 @@ except Exception:
 
 # ---------------- Settings ----------------
 APP_NAME = "RedPanda Macro"
-VERSION = "v2.1"
+VERSION = "v1.2"
 HISTORY_FILE = "history.json"
 MACRO_FILE = "macro.json"
 SETTINGS_FILE = "settings.json"
@@ -152,9 +152,9 @@ REWARDS = [
 # was cropped bigger or smaller than the others is searched at the right size from the first drop
 # instead of only after the program has learned it.
 ICON_RATIO = {"fem_scars.png": 0.71,
-              "epic_perk.png": 1.05, "key.png": 1.08, "Exp.png": 1.09, "crystal_necklace.png": 0.70}
+              "epic_perk.png": 1.05, "key.png": 1.08, "Exp.png": 1.09}
 # (Gold, atomic, colossal_shard, col_scars, leg_perk, mythic_perk, slime_pal, female_shard,
-# fractured_surge and a few others were
+# fractured_surge, crystal_necklace and a few others were
 # re-cut from real result tiles at their on-screen size, so they need no hint. Only images still
 # cut at another size are listed here.)
 
@@ -713,7 +713,7 @@ def relay_send(payload, timeout=15):
     try:
         req = urllib.request.Request(
             RELAY_URL, data=json.dumps(payload).encode(),
-            headers={"Content-Type": "application/json", "User-Agent": "RedPandaMacro/2.1"})
+            headers={"Content-Type": "application/json", "User-Agent": "RedPandaMacro/1.2"})
         with urllib.request.urlopen(req, timeout=timeout):
             return True, ""
     except urllib.error.HTTPError as e:
@@ -1026,6 +1026,8 @@ class App(ctk.CTk):
         self.win_rect = (0, 0, 0, 0)
         self.start_pending = False
         self.countdown_end = 0.0
+        self.record_pending = False       # counting down to a recording
+        self.rec_countdown_end = 0.0
         self.banner, self.banner_kind = None, None
         self.overlay = None
         self.mask_rects = []     # this program's own windows on screen (not searched for icons)
@@ -1513,7 +1515,8 @@ class App(ctk.CTk):
         self.stop_btn.configure(text=f"Stop  {self.hk('stop')}")
         self.overlay_btn.configure(text=f"Overlay  {self.hk('overlay')}")
         rk = self.hk("record")
-        self.rec_btn.configure(text=f"Stop recording  {rk}" if self.recording else f"Record  {rk}")
+        self.rec_btn.configure(text=f"Stop recording  {rk}" if self.recording else
+                               f"Cancel  {rk}" if self.record_pending else f"Record  {rk}")
         self.rec_help.configure(
             text=f"To record: press {rk} (or the button), switch to Roblox, do your macro by hand, "
                  f"then press {rk} again. Every recording is saved as its own macro.\n"
@@ -1719,6 +1722,19 @@ class App(ctk.CTk):
         self.delay_slider.pack(side="left")
         self.delay_val = ctk.CTkLabel(r3b, text=f"{cur_delay:.0f}s", width=50)
         self.delay_val.pack(side="left", padx=8)
+        r3c = ctk.CTkFrame(gc, fg_color="transparent")
+        r3c.pack(fill="x", padx=18, pady=3)
+        ctk.CTkLabel(r3c, text="Recording delay (s)", width=190, anchor="w").pack(side="left")
+        cur_rdelay = self.record_delay()
+        self.rdelay_slider = ctk.CTkSlider(r3c, from_=0, to=30, number_of_steps=30, width=240,
+                                           progress_color=ACCENT, button_color=ACCENT_HI,
+                                           command=lambda v: self.rdelay_val.configure(
+                                               text="Off" if v < 0.5 else f"{v:.0f}s"))
+        self.rdelay_slider.set(cur_rdelay)
+        self.rdelay_slider.pack(side="left")
+        self.rdelay_val = ctk.CTkLabel(r3c, text="Off" if cur_rdelay < 0.5 else f"{cur_rdelay:.0f}s",
+                                       width=50)
+        self.rdelay_val.pack(side="left", padx=8)
         r5 = ctk.CTkFrame(gc, fg_color="transparent")
         r5.pack(fill="x", padx=18, pady=(10, 0))
         ctk.CTkLabel(r5, text="Mouse movement recording", width=190, anchor="w").pack(side="left")
@@ -2397,8 +2413,9 @@ class App(ctk.CTk):
         self.game_msg.configure(text="Saved. Applies to your next recording.")
 
     def reset_game_settings(self):
-        """Put the Game tab back to how it ships: Roblox, 1.5s pause, 3s delay, raw mode."""
-        self.settings["game"] = {"window_title": "Roblox", "loop_gap": 1.5, "start_delay": 3}
+        """Put the Game tab back to how it ships: Roblox, 1.5s pause, 3s start delay, no recording delay, raw mode."""
+        self.settings["game"] = {"window_title": "Roblox", "loop_gap": 1.5, "start_delay": 3,
+                                 "record_delay": 0}
         self.settings["move_mode"] = "raw"
         self.title_entry.delete(0, "end")
         self.title_entry.insert(0, "Roblox")
@@ -2406,6 +2423,8 @@ class App(ctk.CTk):
         self.gap_entry.insert(0, "1.5")
         self.delay_slider.set(3)
         self.delay_val.configure(text="3s")
+        self.rdelay_slider.set(0)
+        self.rdelay_val.configure(text="Off")
         self.move_mode_btn.set("Raw (camera + cursor)")
         self.apply_settings()
         self.save_settings()
@@ -2428,7 +2447,8 @@ class App(ctk.CTk):
             return
         self.settings["game"] = {"window_title": self.title_entry.get().strip() or "Roblox",
                                  "loop_gap": min(60.0, max(0.0, gap)),
-                                 "start_delay": round(self.delay_slider.get())}
+                                 "start_delay": round(self.delay_slider.get()),
+                                 "record_delay": round(self.rdelay_slider.get())}
         self.apply_settings()
         self.save_settings()
         self.game_msg.configure(text="Saved.")
@@ -2948,15 +2968,55 @@ class App(ctk.CTk):
     def toggle_record(self):
         if self.recording:
             self.stop_record()
+        elif self.record_pending:
+            self.cancel_record_start()
         else:
             self.start_record()
 
-    def start_record(self):
-        if self.state_name != "idle":
+    def record_delay(self):
+        try:
+            return min(30.0, max(0.0, float(self.settings.get("game", {}).get("record_delay", 0))))
+        except (TypeError, ValueError):
+            return 0.0
+
+    def cancel_record_start(self):
+        if not self.record_pending:
+            return
+        self.record_pending = False
+        self.rec_btn.configure(text=f"Record  {self.hk('record')}", fg_color=ACCENT,
+                               hover_color="#2563eb")
+        self.log("Recording cancelled")
+
+    def delayed_record(self, delay):
+        end = time.time() + delay
+        self.rec_countdown_end = end
+        while time.time() < end:
+            if not self.record_pending:
+                return
+            time.sleep(0.1)
+        if self.record_pending:
+            self.cmd_q.put("record_begin")
+
+    def begin_record(self):
+        if not self.record_pending:
+            return
+        self.record_pending = False
+        self.start_record(countdown=False)
+
+    def start_record(self, countdown=True):
+        if self.state_name != "idle" or self.start_pending:
             self.log("Stop the macro before recording")
             return
         if pk is None:
             self.log("pynput missing: pip install pynput")
+            return
+        delay = self.record_delay()
+        if countdown and delay > 0.05:
+            self.record_pending = True
+            self.rec_btn.configure(text=f"Cancel  {self.hk('record')}", fg_color=RED,
+                                   hover_color="#dc2626")
+            self.log(f"Recording starts in {delay:g}s. Press {self.hk('record')} to cancel.")
+            threading.Thread(target=self.delayed_record, args=(delay,), daemon=True).start()
             return
         self.rec_events = []
         self.rec_held = set()
@@ -3162,7 +3222,8 @@ class App(ctk.CTk):
                     continue
                 {"start": self.start, "pause": self.toggle_pause,
                  "stop": self.stop, "record": self.toggle_record, "overlay": self.toggle_overlay,
-                 "begin": self.begin_session, "tray_show": self.tray_show,
+                 "begin": self.begin_session, "record_begin": self.begin_record,
+                 "tray_show": self.tray_show,
                  "tray_quit": self.on_close}[cmd]()
             except Exception as e:
                 try:
@@ -3528,7 +3589,7 @@ class App(ctk.CTk):
 
     # ================= controls =================
     def start(self):
-        if self.state_name != "idle" or self.recording or self.start_pending:
+        if self.state_name != "idle" or self.recording or self.start_pending or self.record_pending:
             return
         if not self.macro:
             self.log("No macro selected. Record or import one on the Macro page first.")
@@ -3583,6 +3644,9 @@ class App(ctk.CTk):
             self.log("Resumed")
 
     def stop(self):
+        if self.record_pending:
+            self.cancel_record_start()
+            return
         if self.start_pending:
             self.start_pending = False
             self.step_title, self.step_detail = "Idle", self.idle_text()
@@ -4177,6 +4241,7 @@ class App(ctk.CTk):
         masks = [(None, True)] * len(base)      # (icon pixels, usable) for each scaled template
         warned = set()
         diag_due, diag_done, seen_screen = 0.0, False, 0.0
+        save_first, save_last = 0.0, 0.0   # when this result screen was first seen / last checked for new tiles
         seen_sigs = []          # pictures of the unrecognised tiles saved so far (see save_unrecognised)
         learn_scans, learn_next = 0, 0.0   # looks for icons that are a different size to the rest
         if OCR_ENABLED:
@@ -4325,13 +4390,21 @@ class App(ctk.CTk):
                             self.log("Not counted, closest matches: " + "; ".join(
                                 f"{REWARDS[i][1]} {why.get(i) or format(b, '.2f')}"
                                 for b, i in near))
-                        if self.settings.get("save_unrecognised"):
+                    # Save new tiles (the setting in Settings > Game). The rewards appear one after
+                    # another, so look again every second for a few seconds instead of once:
+                    # a tile that shows up late is still caught, and tiles already saved are skipped.
+                    if self.settings.get("save_unrecognised") and not startup:
+                        if save_first == 0.0:
+                            save_first = now
+                        if 2.0 <= now - save_first <= 9.0 and now - save_last >= 1.0:
+                            save_last = now
                             try:
                                 self.save_unrecognised(frame, roi_box, h, found, seen_sigs)
                             except Exception as e:
                                 self.log(f"Saving unrecognised tiles failed: {e}")
                 elif now - seen_screen > 5:
                     diag_due, diag_done = 0.0, False
+                    save_first = save_last = 0.0
                 hits = []
                 for i in range(len(base)):
                     boxes = sorted(found.get(i, []))
@@ -4561,6 +4634,11 @@ class App(ctk.CTk):
             if left > 0:
                 kind, text = "count", str(int(left) + 1 if left % 1 else int(left))
                 sub = f"Starting... press {self.hk('stop')} to cancel"
+        elif self.record_pending and self.rec_countdown_end:
+            left = self.rec_countdown_end - time.time()
+            if left > 0:
+                kind, text = "count", str(int(left) + 1 if left % 1 else int(left))
+                sub = f"Recording starts... press {self.hk('record')} to cancel"
         elif self.recording:
             secs = int(time.time() - self.rec_t0)
             kind, text = "rec", f"REC  {secs // 60}:{secs % 60:02d}"
@@ -4728,7 +4806,8 @@ class App(ctk.CTk):
         except Empty:
             pass
 
-        busy = self.state_name != "idle" or self.recording or self.start_pending
+        busy = (self.state_name != "idle" or self.recording or self.start_pending
+                or self.record_pending)
         self.after(250 if busy else 500, self.refresh)
 
 

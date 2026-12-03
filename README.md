@@ -6,7 +6,7 @@ It plays your recorded macro over and over, reads the result screen after each r
 
 ## Download
 
-1. Go to the **[Releases](../../releases)** page and download `RedPandaMacro-v1.0.zip`.
+1. Go to the **[Releases](../../releases)** page and download `RedPandaMacro-v1.2.zip`.
 2. Extract it anywhere. Keep the `images` and `macros` folders next to `RedPandaMacro.exe`.
 3. Run `RedPandaMacro.exe`.
 

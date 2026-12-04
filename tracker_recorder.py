@@ -80,7 +80,7 @@ except Exception:
 
 # ---------------- Settings ----------------
 APP_NAME = "RedPanda Macro"
-VERSION = "v1.2"
+VERSION = "v1.3"
 HISTORY_FILE = "history.json"
 MACRO_FILE = "macro.json"
 SETTINGS_FILE = "settings.json"
@@ -142,6 +142,7 @@ REWARDS = [
     ("Grimmjow.png", "Grimmjow's Mask"),
     ("atomic.png", "Atomic Bomb"),
     ("fractured_surge.png", "Fractured Surge"),
+    ("sweater.png", "Sweater"),          # raids only (SOURCE), no alert (NO_ALERT)
     #perks
     ("mythic_perk.png", "Mythical Perk"),
     ("leg_perk.png", "Legendary Perk"), ("epic_perk.png", "Epic Perk"),
@@ -713,7 +714,7 @@ def relay_send(payload, timeout=15):
     try:
         req = urllib.request.Request(
             RELAY_URL, data=json.dumps(payload).encode(),
-            headers={"Content-Type": "application/json", "User-Agent": "RedPandaMacro/1.2"})
+            headers={"Content-Type": "application/json", "User-Agent": "RedPandaMacro/1.3"})
         with urllib.request.urlopen(req, timeout=timeout):
             return True, ""
     except urllib.error.HTTPError as e:
